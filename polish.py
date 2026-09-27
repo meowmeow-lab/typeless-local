@@ -25,13 +25,27 @@ import urllib.request
 OLLAMA = "http://localhost:11434/api/generate"
 DEFAULT_MODEL = "qwen2.5:7b"
 
+# 显式绕过系统代理 —— 这一条不能省。
+#
+# Ollama 跑在 127.0.0.1，本机请求不该经过任何代理。但 urllib 默认会读
+# http_proxy 环境变量**以及 Windows 注册表里的系统代理设置**，于是请求被
+# 送去代理，代理不认识这个目标，返回 502 Bad Gateway。
+#
+# 现象很有迷惑性：Ollama 明明好好地 LISTENING，端口也通，但润色"突然全部
+# 失效、只能原样上屏"。开过 Clash / V2Ray 之类工具后很容易撞上 ——
+# 因为代理设置是**实时读取**的，常驻进程启动时正常、代理一开就开始报错。
+_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
 # 硬填充词：只作语气词用、不可能承担实义，规则层直接删（确定性操作，零失真风险）。
 # 边界（重要）：有歧义的词一律不进这张表——
 #   "那个"  可能是实指（"那个方案"），删了会改变指代对象
 #   "的话"  是语法成分（"他的话不算数" → "他算数" 就错了）
+#   "吧"    是祈使/推测语气（"我们走吧" → "我们走"，从建议变成命令）
+#   "呢"    是疑问语气（"我的呢" → "我的"，意思直接变了）
 # 这类模糊词交给模型层按上下文判断（见 SYSTEM 里的口语冗余清单）。
 HARD_FILLERS = ["嗯", "啊", "呃", "额", "诶", "哦", "哎", "嘛", "呐", "嘞",
-                "噢", "唔", "喏", "就是说", "然后呢", "这个这个"]
+                "噢", "唔", "喏", "呀", "啦", "哟", "喔", "唉", "咦",
+                "就是说", "然后呢", "这个这个"]
 
 # 置信度标记：不是废话，删掉会让不确定的说法变成确定结论
 CONFIDENCE_MARKERS = ["我觉得", "我建议", "我认为", "我想", "我感觉", "可能",
@@ -145,7 +159,7 @@ def _call(model, user, mode, temperature=0.0, must_keep=None):
         headers={"Content-Type": "application/json"},
     )
     t0 = time.time()
-    with urllib.request.urlopen(req, timeout=180) as r:
+    with _OPENER.open(req, timeout=180) as r:
         out = json.loads(r.read().decode("utf-8"))
     return out.get("response", "").strip(), time.time() - t0
 
@@ -377,7 +391,19 @@ def polish(text, model=DEFAULT_MODEL, mode="auto", verbose=False):
         return src, "skip", 0.0
     want = route(cleaned) if mode == "auto" else mode
     must = scan_must_keep(src)
-    out, sec = _call(model, cleaned, want, must_keep=must)
+    try:
+        out, sec = _call(model, cleaned, want, must_keep=must)
+    except Exception as e:
+        # 模型不可用时**退回规则层结果**，而不是把整次润色丢掉。
+        #
+        # 规则层（strip_fillers）是纯字符串操作、零风险、不依赖模型 ——
+        # 没理由因为 LLM 挂了就把它一起丢掉。丢掉的后果很直观：输出变成
+        # 带满"嗯/呃/然后呢"的原始转写，用户看到的现象就是
+        # "我的语气词根本没被过滤"，而真正坏掉的是模型那一环。
+        if verbose:
+            print(f"[降级] 模型调用失败（{type(e).__name__}: {e}），"
+                  f"只做规则层清理")
+        return cleaned, "clean(no-llm)", 0.0
     out = tidy_output(out)                          # 清空标记 + 去重复序号词
     # 输出形态完全跟随路由决策：struct → 有序编号，clean → 拍平成一段话。
     # 用 want 判断而不是重算 is_enumeration，避免出现"决定了 struct 却被拍平"的矛盾。

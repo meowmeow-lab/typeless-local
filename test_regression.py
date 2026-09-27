@@ -10,7 +10,8 @@
 import sys
 
 from polish import (ENUM_SIGNALS, check_fidelity, ensure_lead_in,
-                    normalize_list_marks, polish, route, tidy_output)
+                    normalize_list_marks, polish, route, strip_fillers,
+                    tidy_output)
 
 passed = failed = 0
 
@@ -102,6 +103,20 @@ check("真报清单仍触发（序号词之间隔着内容）",
 check("第一步/第二步 走长匹配",
       route("第一步我们要采集数据 第二步清洗数据") == "struct")
 
+print("\n[A6] 规则层删语气词（纯字符串，不依赖模型）")
+check("语气词被删、实义词保留",
+      strip_fillers("嗯 呃 然后呢 开会呀") == "开会")
+check("新补的语气词也在表里（呀/啦/哟/喔/唉/咦）",
+      strip_fillers("呀 啦 哟 喔 唉 咦") == "")
+check("纯语气词删掉后实义词保留",
+      strip_fillers("好啦 走哟 对喔") == "好 走 对")
+check("'那个'故意不删（可能是实指'那个方案'）",
+      strip_fillers("那个方案要改") == "那个方案要改")
+check("'吧'故意不删（祈使/推测语气，删了会变命令）",
+      strip_fillers("我们走吧") == "我们走吧")
+check("'呢'故意不删（疑问语气，删了意思会变）",
+      strip_fillers("我的呢") == "我的呢")
+
 print()
 print("=" * 60)
 print("B. 端到端（调 Ollama，检查关键性质）")
@@ -147,6 +162,24 @@ for name, text, prop in CASES:
 print("\n防幻觉：超短输入必须 skip")
 out, mode, _ = polish("二.")
 check("'二.' -> skip", mode == "skip", f"实际 {mode}")
+
+# ---- C 段：模型不可用时的降级 ----
+print()
+print("=" * 60)
+print("C. 降级：模型挂掉时只跑规则层")
+print("=" * 60)
+
+import polish as _p
+_orig_ollama = _p.OLLAMA
+_p.OLLAMA = "http://127.0.0.1:9/api/generate"     # 死端口，调用必然失败
+try:
+    _out, _mode, _ = polish("嗯 那个 呃 然后呢 这个这个 开会")
+    check("模型失败 -> clean(no-llm) 而不是整段放弃",
+          _mode == "clean(no-llm)", f"实际 {_mode}")
+    _kept = [w for w in ("嗯", "呃", "然后呢", "这个这个") if w in _out]
+    check("规则层成果被保留（语气词已删掉）", not _kept, f"残留 {_kept}")
+finally:
+    _p.OLLAMA = _orig_ollama
 
 print()
 print("=" * 60)
