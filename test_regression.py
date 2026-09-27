@@ -10,7 +10,7 @@
 import sys
 
 from polish import (ENUM_SIGNALS, check_fidelity, ensure_lead_in,
-                    normalize_list_marks, polish, tidy_output)
+                    normalize_list_marks, polish, route, tidy_output)
 
 passed = failed = 0
 
@@ -40,9 +40,22 @@ for src, exp in [
 ]:
     check(f"{src!r} -> {exp!r}", tidy_output(src) == exp, f"实际 {tidy_output(src)!r}")
 
-print("\n[A2] normalize_list_marks：统一标记")
+print("\n[A2] normalize_list_marks：统一输出形态")
 check("无序->编号", normalize_list_marks("- a\n- b", True) == "1. a\n2. b")
-check("编号->无序", normalize_list_marks("1. a\n2. b", False) == "- a\n- b")
+check("非枚举 -> 拍平成一段（不再转成 - 列表）",
+      normalize_list_marks("- 我们明天开会\n- 讨论新方案", False)
+      == "我们明天开会，讨论新方案。")
+check("已有句末标点不重复补",
+      normalize_list_marks("- 今天开会。\n- 讨论新方案", False)
+      == "今天开会。讨论新方案。")
+check("单行不加标点", normalize_list_marks("- 只有一行", False) == "只有一行")
+check("行尾已有逗号不补出双标点（防止 '，，'）",
+      normalize_list_marks("- 我明天要交报告，\n- 诗篇轻声诉心间", False)
+      == "我明天要交报告，诗篇轻声诉心间。")
+check("末行以逗号结尾 -> 换成句号",
+      normalize_list_marks("- 甲，\n- 乙，", False) == "甲，乙。")
+check("行尾已有句号/顿号原样保留",
+      normalize_list_marks("- 甲。\n- 乙、丙", False) == "甲。乙、丙。")
 check("引导行不受影响",
       normalize_list_marks("引子：\n- a\n- b", True) == "引子：\n1. a\n2. b")
 
@@ -67,6 +80,18 @@ for sig in ("第一", "一是", "首先", "最后"):
     check(f"含 {sig}", sig in ENUM_SIGNALS)
 check("不含'然后'（连接词，不该触发分条）", "然后" not in ENUM_SIGNALS)
 
+print("\n[A5] route：只有明确枚举才分条，长度不再是判据")
+# 这条是回归重点：之前"超过 30 字就分条"导致语音输入几乎每次都被切成列表
+check("无枚举词的长文本 -> clean",
+      route("我今天去公司开了一天的会然后晚上回来吃了点东西就睡了明天还要早起") == "clean")
+check("50+ 字无枚举词 -> clean",
+      route("我说了很多个其实不用打出来这么多个他应该要理解我的意思在优化比如我说的有一些废话可以合并行")
+      == "clean")
+check("两个枚举信号 -> struct",
+      route("今天开会讨论了三件事 一是项目进度 二是预算问题") == "struct")
+check("单个枚举词不触发（'最后我回家了'不该被判成清单）",
+      route("我今天去公司开了一天的会然后晚上回来吃了点东西最后就睡了") == "clean")
+
 print()
 print("=" * 60)
 print("B. 端到端（调 Ollama，检查关键性质）")
@@ -82,6 +107,9 @@ CASES = [
     ("非枚举叙事 -> 不分条",
      "我今天去公司开了一天的会 然后晚上回来吃了点东西就睡了",
      lambda o: o.count("\n") == 0),
+    ("长文本非枚举 -> 仍是一段话（长度不再是分条依据）",
+     "我说了很多个 其实不用打出来这么多个 他应该要理解我的意思在优化 比如说我说的有一些废话可以合并行",
+     lambda o: o.count("\n") == 0 and "- " not in o and "1. " not in o),
     ("短句 -> 不加列表",
      "嗯 那个 明天下午三点开会",
      lambda o: "- " not in o and "1. " not in o),
