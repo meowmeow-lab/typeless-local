@@ -90,7 +90,11 @@ rem The log is UTF-8. Read it with Python rather than Get-Content: PowerShell's
 rem default ANSI decoding turns the Chinese lines into mojibake, and Python
 rem writes straight to the console via the Unicode API so it renders correctly.
 if exist typeless.log (
-  "%PYEXE%" -c "import io,sys; sys.stdout.reconfigure(encoding='utf-8',errors='replace'); L=io.open('typeless.log',encoding='utf-8',errors='replace').readlines(); print(''.join(L[-10:]),end='')"
+  if defined PYEXE (
+    "%PYEXE%" -c "import io,sys; sys.stdout.reconfigure(encoding='utf-8',errors='replace'); L=io.open('typeless.log',encoding='utf-8',errors='replace').readlines(); print(''.join(L[-10:]),end='')"
+  ) else (
+    echo (typeless.log exists, but no Python available to read it)
+  )
 ) else (
   echo (no typeless.log yet)
 )
