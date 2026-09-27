@@ -150,11 +150,54 @@ def _call(model, user, mode, temperature=0.0, must_keep=None):
     return out.get("response", "").strip(), time.time() - t0
 
 
+# 两个序号词之间至少要隔着这么多字，才算真的在分类。
+#
+# 为什么需要这个：用户可能只是在**描述**这些词，而不是在用它们。
+# 例如「要识别到我说第一第二第三的时候」——那是举例，不是报清单。
+# 那种罗列里序号词是挨着的（间隔 0），而真正报清单时它们之间隔着内容
+# （「一是项目进度 二是预算问题」间隔 4 字）。
+_MIN_ENUM_GAP = 2
+
+
+def _sig_positions(flat):
+    """找出所有序号词的出现位置，同位置取最长的匹配。
+
+    "第一步" 会同时命中 "第一" 和 "第一步"，两个匹配起点相同、后者更长。
+    不去重的话重叠项会让后面的间隔算成负数。
+    """
+    best = {}
+    for sig in ENUM_SIGNALS:
+        start = 0
+        while True:
+            i = flat.find(sig, start)
+            if i < 0:
+                break
+            if i not in best or len(sig) > best[i]:
+                best[i] = len(sig)
+            start = i + 1
+    return sorted(best.items())
+
+
 def is_enumeration(text):
-    """是否在报清单。要求命中 2 个以上枚举信号，
-    避免"最后我回家了"这种单个词就触发误判。"""
+    """是否在报清单。
+
+    两个条件同时满足才算：
+      1. 序号词至少 2 个
+      2. 至少有一对相邻序号词之间隔着 >= _MIN_ENUM_GAP 个字
+
+    条件 2 是必需的，不能只看数量：用户完全可能在描述这些词。
+    罗列（"第一第二第三"，间隔 0）不是报清单。
+    """
     flat = re.sub(r"\s+", "", text)
-    return sum(1 for s in ENUM_SIGNALS if s in flat) >= 2
+    hits = _sig_positions(flat)
+    if len(hits) < 2:
+        return False
+    for i in range(len(hits) - 1):
+        pos_a, len_a = hits[i]
+        pos_b = hits[i + 1][0]
+        if pos_b - (pos_a + len_a) >= _MIN_ENUM_GAP:
+            return True
+    return False
 
 
 def route(text):
