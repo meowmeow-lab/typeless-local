@@ -29,7 +29,25 @@
 
 ---
 
-## 准备环境
+## 快速开始（Windows）
+
+从 [Releases](https://github.com/XHxh007/typeless-local/releases) 下 zip 解压，双击 `install.bat`。它会做三件事：
+
+1. 找一个**带 tkinter 的完整 Python**（先找 Anaconda / python.org 的安装，PATH 兜底）
+2. 装依赖（清华源，失败自动回退官方源），装完真跑一次 import 自检——防止「装进了 A，启动时用的是 B」
+3. 下 SenseVoice 模型到 `models/sense-voice/`（约 230MB，国内约 8 分钟；断了重跑会接着下）
+
+然后双击 `start_typeless.bat` 启动。需要停止用 `kill_typeless.bat`。
+
+模型没有打进发布包里，是脚本现下的：省 400MB 传输，也免得以后改一行代码就要重传一遍。
+
+**Ollama 是可选件。** 不装照样能用——会删掉语气词，但不会断句、不会修错字。想要完整效果见下面第 2 步。
+
+非 Windows，或者想手动控制每一步，看下一节。
+
+---
+
+## 准备环境（手动 / 非 Windows）
 
 需要三样东西：**Python 3.9+**、**Ollama**、**SenseVoice 模型**。
 
