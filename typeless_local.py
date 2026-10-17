@@ -205,9 +205,9 @@ def _clear_suppress():
     suppress_hotkey = False
 
 
-def process(audio, dry=False):
+def process(audio, dry=False, src_sr=None):
     t0 = time.time()
-    audio = resample_to_16k(audio.flatten().astype(np.float32), input_sr)
+    audio = resample_to_16k(audio.flatten().astype(np.float32), src_sr or input_sr)
     rms = float(np.sqrt(np.mean(audio ** 2)))
     if rms < MIN_RMS:
         print(f"  ⚠ 录音音量过低 (RMS {rms:.4f})，像是没录到人声，不上屏")
@@ -266,14 +266,17 @@ def stop_and_process():
             pill.show("warn", "no audio")
             return
         audio = np.concatenate(chunks, axis=0)
-    dur = len(audio) / SAMPLE_RATE
+    # ⚠ 必须用 input_sr（设备真实采样率），不能用 SAMPLE_RATE。
+    # 这台机器的麦克风是 48000Hz，用 16000 去算会把时长放大 3 倍 ——
+    # 名义上 MAX_SECONDS=120 的上限，实际在真实 40 秒时就把音频切了。
+    dur = len(audio) / input_sr
     if dur < MIN_SECONDS:
         print(f"  ({dur:.2f}s 太短，忽略)")
         pill.show("warn", "too short")
         return
     if dur > MAX_SECONDS:
         print(f"  ({dur:.0f}s 超长，截断)")
-        audio = audio[: int(MAX_SECONDS * SAMPLE_RATE)]
+        audio = audio[: int(MAX_SECONDS * input_sr)]
     print(f"○ 结束，{dur:.1f}s 音频")
     pill.show("processing")
     threading.Thread(target=process, args=(audio,), daemon=True).start()
@@ -578,7 +581,10 @@ def run_file(path):
     if ch == 2:
         data = data.reshape(-1, 2).mean(axis=1)
     print(f"[离线验证] {path}  {len(data) / sr:.1f}s")
-    process(data, dry=True)
+    # 必须把文件自己的采样率传进去：process() 默认读全局 input_sr，
+    # 而 --file 模式没走录音初始化，那里还是默认的 16000 ——
+    # 48000Hz 的 wav 会被当成 16kHz 直接喂给模型，转写全错。
+    process(data, dry=True, src_sr=sr)
 
 
 def ensure_single_instance():
