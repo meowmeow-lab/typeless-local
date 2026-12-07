@@ -4,9 +4,9 @@
 
 <div align="center">
 
-[![Platform](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D6?style=flat-square&logo=windows&logoColor=white)]()
-[![ASR](https://img.shields.io/badge/SenseVoice-CPU-00A6A6?style=flat-square)]()
-[![LLM](https://img.shields.io/badge/Ollama-qwen2.5%3A7b-6E56CF?style=flat-square)]()
+![Platform](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D6?style=flat-square&logo=windows&logoColor=white)
+![ASR](https://img.shields.io/badge/SenseVoice-CPU-00A6A6?style=flat-square)
+![LLM](https://img.shields.io/badge/Ollama-qwen2.5%3A7b-6E56CF?style=flat-square)
 [![License](https://img.shields.io/badge/License-MIT-yellow?style=flat-square&logo=opensourceinitiative&logoColor=white)](./LICENSE)
 
 </div>
