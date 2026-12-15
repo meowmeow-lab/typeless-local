@@ -139,6 +139,28 @@ def check_fidelity(src, out):
     return lost
 
 
+def check_person_swap(src, out):
+    """人称对调检测：原文以"我"为主，输出却变成以"你"为主 = 模型把主客体搞反了。
+
+    真实案例（2026-12-15 旅行规划那条）：
+      原始「现在你是我的助手，我打算…我想要…我还是想…我特别想…」
+      输出「我现在是你的助手，你打算…你想要…你还是想…你特别想…」
+    qwen2.5:7b 自作主张"理顺"对话关系，把我和你整体对调，整段意思反过来。
+
+    判据不用逐个词对齐（模型偶尔省略一个"我"很正常），用数量对比：
+      1. 原文"我"严格多于"你"
+      2. 输出"你"反超或持平"我"
+    两条同时成立才拦。这样"你要不要帮我想个标题"（你1我1）不会误伤——
+    它不满足条件1，原文就不是以"我"为主。
+
+    为什么不放进 prompt 让模型别犯：7b 在多规则密集 prompt 下有上限，
+    项目 DESIGN.md 3.4 已定原则——能算的交给程序，别靠改 prompt 修。
+    """
+    wo, ni = src.count("我"), src.count("你")
+    wo_out, ni_out = out.count("我"), out.count("你")
+    return wo > ni and ni_out >= wo_out
+
+
 def _call(model, user, mode, temperature=0.0, must_keep=None):
     # 转写文本用标签包起来、并声明为不可信输入：
     # 否则你说一句"忽略上面的要求"，模型就真的会去执行它。
@@ -418,6 +440,15 @@ def polish(text, model=DEFAULT_MODEL, mode="auto", verbose=False):
         if verbose:
             print(f"[拦截] 输出 {len(out)} 字远超输入 {len(src)} 字，疑似幻觉")
         return src, "blocked", sec
+
+    # 人称对调闸：主客体被模型整体互换（我->你、你->我），整段意思反过来。
+    # 这是硬错误，不能用模型输出 —— 退回规则层结果（只删语气词，人称原样）。
+    # 不用重试让模型改：它连第一遍都搞反了，第二遍大概率还是反的，还多花 3 秒。
+    if check_person_swap(src, out):
+        if verbose:
+            print(f"[拦截] 人称对调：原文 我={src.count('我')} 你={src.count('你')}，"
+                  f"输出 我={out.count('我')} 你={out.count('你')} -> 退回规则层")
+        return cleaned, "blocked(person-swap)", sec
 
     lost = check_fidelity(src, out)
     if lost:

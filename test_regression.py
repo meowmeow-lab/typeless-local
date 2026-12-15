@@ -9,9 +9,9 @@
 """
 import sys
 
-from polish import (ENUM_SIGNALS, check_fidelity, ensure_lead_in,
-                    normalize_list_marks, polish, route, strip_fillers,
-                    tidy_output)
+from polish import (ENUM_SIGNALS, check_fidelity, check_person_swap,
+                    ensure_lead_in, normalize_list_marks, polish, route,
+                    strip_fillers, tidy_output)
 
 passed = failed = 0
 
@@ -117,6 +117,23 @@ check("'吧'故意不删（祈使/推测语气，删了会变命令）",
 check("'呢'故意不删（疑问语气，删了意思会变）",
       strip_fillers("我的呢") == "我的呢")
 
+print("\n[A7] 人称对调检测（2026-12-15 旅行规划 bug）")
+_SRC_SWAP = ("现在你是我的旅行规划助手 我打算出去玩 我想要去不下雨的地方 "
+             "我还是想去海边 我特别想去天气好的地方")
+_OUT_SWAP = ("我现在是你的旅行规划助手 你打算出去玩 你想要去不下雨的地方 "
+             "你还是想去海边 你特别想去天气好的地方")
+check("真实 bug：我(4)>你(1) -> 你(4)>我(1)，拦", check_person_swap(_SRC_SWAP, _OUT_SWAP))
+check("原文以我为多、输出人称没变 -> 不拦", check_person_swap(_SRC_SWAP, _SRC_SWAP) is False)
+check("原文你比我多 -> 不拦（帮我想标题那类）",
+      check_person_swap("你要不要帮我想个标题", "你要不要帮我想个标题") is False)
+check("你我数量持平 -> 不拦",
+      check_person_swap("我和你一起去", "我和你一起去") is False)
+check("原文我没出现 -> 不拦",
+      check_person_swap("这是给你的文档", "这是给你的文档") is False)
+check("原文我多、输出你只是持平 -> 拦（对调苗头）",
+      check_person_swap("我想去 我想吃 我想玩 你在哪",
+                        "你想去 你想吃 你想玩 我在哪"))
+
 print()
 print("=" * 60)
 print("B. 端到端（调 Ollama，检查关键性质）")
@@ -158,6 +175,14 @@ for name, text, prop in CASES:
     check(f"{name} [{mode} {sec:.2f}s]", prop(out) and not lost,
           f"输出={out!r} 丢失={lost}")
     print(f"      {out}")
+
+print("\n人称对调：整段喂进去，验证拦截链路")
+PS_SRC = ("现在你是我的旅行规划助手 我打算在12月23号出去玩 我想要去不下雨的地方 "
+          "我还是想去海边 我特别想去一个天气好的地方")
+ps_out, ps_mode, _ = polish(PS_SRC, verbose=False)
+check("模型若对调人称 -> blocked 或结果仍以我为先",
+      ps_mode == "blocked(person-swap)" or ps_out.count("我") >= ps_out.count("你"),
+      f"模式={ps_mode} 输出={ps_out!r}")
 
 print("\n防幻觉：超短输入必须 skip")
 out, mode, _ = polish("二.")

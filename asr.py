@@ -118,7 +118,7 @@ AMBIGUOUS = {
 
 
 def _pattern(s):
-    """英文词加 ASCII 整词边界，中文错法不加。
+    r"""英文词加 ASCII 整词边界，中文错法不加。
 
     为什么不用 \b：Python 的 \w 认汉字，"用blender做建模"里 blender 前后
     都是汉字，\b 不成立，词表就白加了。改成只看 ASCII 字母数字做边界，
